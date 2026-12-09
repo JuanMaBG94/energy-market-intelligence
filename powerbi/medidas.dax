@@ -1,0 +1,128 @@
+DEFINE
+    MEASURE USMonthlyMarket[Ingresos EE.UU. USD] =
+        IF (
+            COUNT ( USMonthlyMarket[RevenueUSD] ) = COUNTROWS ( USMonthlyMarket ),
+            SUM ( USMonthlyMarket[RevenueUSD] )
+        )
+
+    MEASURE USMonthlyMarket[Energía EE.UU. MWh] =
+        IF (
+            COUNT ( USMonthlyMarket[SalesMWh] ) = COUNTROWS ( USMonthlyMarket ),
+            SUM ( USMonthlyMarket[SalesMWh] )
+        )
+
+    MEASURE USMonthlyMarket[Cuentas mensuales EE.UU.] =
+        IF (
+            COUNT ( USMonthlyMarket[Customers] ) = COUNTROWS ( USMonthlyMarket ),
+            AVERAGE ( USMonthlyMarket[Customers] )
+        )
+
+    MEASURE USMonthlyMarket[Precio EE.UU. ¢ por kWh] =
+        0.1 * DIVIDE ( [Ingresos EE.UU. USD], [Energía EE.UU. MWh] )
+
+    MEASURE USMonthlyMarket[Ingresos EE.UU. por cuenta USD] =
+        DIVIDE ( [Ingresos EE.UU. USD], [Cuentas mensuales EE.UU.] )
+
+    MEASURE USMonthlyMarket[Crecimiento ingresos EE.UU. %] =
+        VAR Actual = [Ingresos EE.UU. USD]
+        VAR Meses = VALUES ( USMonthlyMarket[MonthStart] )
+        VAR Anteriores = SELECTCOLUMNS ( Meses, "Mes", EDATE ( USMonthlyMarket[MonthStart], -12 ) )
+        VAR FiltroAnterior = TREATAS ( Anteriores, DimDate[CalendarDate] )
+        VAR Previo = CALCULATE ( [Ingresos EE.UU. USD], REMOVEFILTERS ( DimDate ), FiltroAnterior )
+        VAR Comparables = CALCULATE ( COUNT ( USMonthlyMarket[RevenueUSD] ), REMOVEFILTERS ( DimDate ), FiltroAnterior )
+        RETURN IF ( NOT ISBLANK ( Actual ) && Comparables = COUNTROWS ( Meses ), DIVIDE ( Actual - Previo, Previo ) )
+
+    MEASURE USMonthlyMarket[Crecimiento energía EE.UU. %] =
+        VAR Actual = [Energía EE.UU. MWh]
+        VAR Meses = VALUES ( USMonthlyMarket[MonthStart] )
+        VAR Anteriores = SELECTCOLUMNS ( Meses, "Mes", EDATE ( USMonthlyMarket[MonthStart], -12 ) )
+        VAR FiltroAnterior = TREATAS ( Anteriores, DimDate[CalendarDate] )
+        VAR Previo = CALCULATE ( [Energía EE.UU. MWh], REMOVEFILTERS ( DimDate ), FiltroAnterior )
+        VAR Comparables = CALCULATE ( COUNT ( USMonthlyMarket[SalesMWh] ), REMOVEFILTERS ( DimDate ), FiltroAnterior )
+        RETURN IF ( NOT ISBLANK ( Actual ) && Comparables = COUNTROWS ( Meses ), DIVIDE ( Actual - Previo, Previo ) )
+
+    MEASURE USMonthlySector[Ingresos sector USD] =
+        SUM ( USMonthlySector[RevenueUSD] )
+
+    MEASURE USMonthlySector[Energía sector MWh] =
+        SUM ( USMonthlySector[SalesMWh] )
+
+    MEASURE USMonthlySector[Cuentas mensuales sector] =
+        VAR Meses = VALUES ( USMonthlyMarket[MonthStart] )
+        VAR Esperadas = COUNTROWS ( Meses ) * COUNTROWS ( VALUES ( DimSector[SectorCode] ) )
+        RETURN
+            IF (
+                COUNT ( USMonthlySector[Customers] ) = Esperadas,
+                DIVIDE ( SUM ( USMonthlySector[Customers] ), COUNTROWS ( Meses ) )
+            )
+
+    MEASURE USMonthlySector[Precio sector ¢ por kWh] =
+        VAR Pares =
+            FILTER ( USMonthlySector, NOT ISBLANK ( USMonthlySector[RevenueUSD] ) && NOT ISBLANK ( USMonthlySector[SalesMWh] ) )
+        RETURN
+            0.1 * DIVIDE ( SUMX ( Pares, USMonthlySector[RevenueUSD] ), SUMX ( Pares, USMonthlySector[SalesMWh] ) )
+
+    MEASURE USMonthlySector[Ingresos sector por cuenta USD] =
+        IF (
+            COUNT ( USMonthlySector[RevenueUSD] ) = COUNTROWS ( USMonthlySector ),
+            DIVIDE ( [Ingresos sector USD], [Cuentas mensuales sector] )
+        )
+
+    MEASURE USMonthlySector[Cuota ingresos EE.UU. %] =
+        DIVIDE ( [Ingresos sector USD], [Ingresos EE.UU. USD] )
+
+    MEASURE StateAnnualConsumptionPerCapita[Energía anual MWh] =
+        IF (
+            HASONEVALUE ( StateAnnualConsumptionPerCapita[CalendarYear] ),
+            SUM ( StateAnnualConsumptionPerCapita[SalesMWh] )
+        )
+
+    MEASURE StateAnnualConsumptionPerCapita[Población cubierta] =
+        IF (
+            HASONEVALUE ( StateAnnualConsumptionPerCapita[CalendarYear] ),
+            SUM ( StateAnnualConsumptionPerCapita[Population] )
+        )
+
+    MEASURE StateAnnualConsumptionPerCapita[MWh por habitante] =
+        DIVIDE ( [Energía anual MWh], [Población cubierta] )
+
+EVALUATE
+    CALCULATETABLE (
+        ROW (
+            "Ingresos USD", [Ingresos EE.UU. USD],
+            "Energía MWh", [Energía EE.UU. MWh],
+            "Cuentas mensuales", [Cuentas mensuales EE.UU.],
+            "Precio ¢/kWh", [Precio EE.UU. ¢ por kWh],
+            "USD por cuenta", [Ingresos EE.UU. por cuenta USD],
+            "Var. ingresos", [Crecimiento ingresos EE.UU. %],
+            "Var. energía", [Crecimiento energía EE.UU. %]
+        ),
+        DimDate[CalendarYear] = 2026, DimDate[MonthNumber] <= 9
+    )
+
+EVALUATE
+    SUMMARIZECOLUMNS (
+        DimSector[SectorName],
+        TREATAS ( { "2026-09" }, DimDate[YearMonth] ),
+        "Ingresos USD", [Ingresos sector USD],
+        "Energía MWh", [Energía sector MWh],
+        "Cuentas", [Cuentas mensuales sector],
+        "Precio ¢/kWh", [Precio sector ¢ por kWh],
+        "USD por cuenta", [Ingresos sector por cuenta USD],
+        "Cuota", [Cuota ingresos EE.UU. %]
+    )
+ORDER BY [Cuota] DESC
+
+EVALUATE
+    TOPN (
+        5,
+        SUMMARIZECOLUMNS (
+            DimState[StateName],
+            TREATAS ( { 2025 }, StateAnnualConsumptionPerCapita[CalendarYear] ),
+            "MWh", [Energía anual MWh],
+            "Habitantes", [Población cubierta],
+            "MWh por persona", [MWh por habitante]
+        ),
+        [MWh por persona], DESC, DimState[StateName], ASC
+    )
+ORDER BY [MWh por persona] DESC
