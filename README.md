@@ -1,95 +1,97 @@
 # Energy Market Intelligence
 
-Why did U.S. electricity retailers earn more revenue when the volume they sold grew much more slowly? This Power BI report follows that question from the national market down to individual states and customer sectors. It uses monthly retail sales from the U.S. Energy Information Administration (EIA) and annual population estimates from the U.S. Census Bureau.
+¿Por qué crecieron más los ingresos que la cantidad de electricidad vendida en Estados Unidos? Este informe de Power BI explora la relación entre ingresos, volumen y precio en el mercado minorista, y permite comparar estados y sectores de clientes. Combina las ventas mensuales de la Administración de Información Energética de EE. UU. (EIA) con las estimaciones anuales de población de la Oficina del Censo de EE. UU.
 
-Download the Power BI file and start on *Introducción*. The report includes the imported data and opens without a local SQL Server. Refreshing it uses the warehouse described below. [Download the dashboard (.pbix)](powerbi/Energy%20Market%20Intelligence.pbix?raw=true)
+**Para explorar el informe**, abre el archivo en Power BI Desktop y empieza por la pestaña *Introducción*. Los datos ya están cargados. Solo necesitas SQL Server si quieres actualizarlos. [Descargar el informe de Power BI (.pbix)](powerbi/Energy%20Market%20Intelligence.pbix?raw=true)
 
-| Business question | Finding in this edition | Report page |
+| Pregunta de negocio | Hallazgo | Página del informe |
 | --- | --- | --- |
-| What drove national revenue growth? | In January–September 2026, revenue rose **8.65%** year over year and volume rose **2.39%**. The volume-weighted price increased from **13.57 to 14.40 cents/kWh**. | Executive Overview |
-| Which states lead when population is taken into account? | In 2025, **Texas** led by total electricity sold (**533.26 million MWh**). **North Dakota** led by sales per resident (**37.88 MWh**), a figure that includes business and industrial use. | Regional Market Analysis |
-| How much revenue comes from residential customers? | Residential customers accounted for **47.45%** of U.S. retail electricity revenue in September 2026. Their weighted price was **18.17 cents/kWh**, compared with **9.52** for industrial customers. | Customer & Pricing Analysis |
+| ¿Qué explica el crecimiento de los ingresos nacionales? | Entre enero y septiembre de 2026, los ingresos crecieron un **8,65 %** frente a los mismos meses de 2025 y la energía vendida, un **2,39 %**. El precio ponderado por volumen pasó de **13,57 a 14,40 centavos de dólar por kWh**. | Executive Overview |
+| ¿Qué estados lideran en ventas totales y en ventas por habitante? | En 2025, **Texas** lideró por volumen con **533,26 millones de MWh**. **Dakota del Norte** encabezó las ventas por habitante con **37,88 MWh**. Esta cifra incluye la electricidad destinada a comercios e industrias. | Regional Market Analysis |
+| ¿Qué proporción de los ingresos proviene del sector residencial? | En septiembre de 2026, el sector residencial aportó el **47,45 %** de los ingresos nacionales. Su precio ponderado fue de **18,17 centavos de dólar por kWh**, frente a **9,52** en el sector industrial. | Customer & Pricing Analysis |
 
-The [SQL validation results](reports/phase4-validation.md) and the [report guide in Spanish](reports/phase5-power-bi.md) include the periods, measures and checks behind these figures.
+Los períodos, las medidas y las comprobaciones de estas cifras están documentados en los [resultados de validación en SQL](reports/phase4-validation.md) y en la [guía del informe](reports/phase5-power-bi.md).
 
-I built the initial Power BI report and wanted first-time readers to be able to choose a business question from the opening page. I used Codex to help implement the Python and SQL pipeline, check the KPIs and refine the final report.
+Construí la primera versión del informe en Power BI y quise que, desde la portada, cada lector pudiera elegir qué pregunta explorar. Usé Codex como apoyo para implementar la extracción, la transformación y la carga en Python y SQL, comprobar los indicadores y afinar el informe final.
 
-## Run on Windows
+## Ejecución en Windows
 
-From the project root, install the Python dependencies and set `EIA_API_KEY` in a local `.env` file. A sample is available in `.env.example`. The public demo key has a small shared quota. [EIA API registration](https://www.eia.gov/opendata/register.php)
+Desde la carpeta raíz del proyecto, instala las dependencias de Python y configura `EIA_API_KEY` en un archivo local `.env`. Puedes usar `.env.example` como plantilla. La clave pública de demostración tiene una cuota reducida y compartida. [Registro para obtener una clave de la EIA](https://www.eia.gov/opendata/register.php)
 
 ```powershell
 python -m pip install -r requirements.txt
 python scripts/extract.py
 ```
 
-Use `--source census` or `--source eia` to refresh just one source. Each completed snapshot is stored in `data/raw/<source>/<UTC run ID>/`. Its manifest lists the source URLs, retrieval times, file sizes, SHA-256 hashes and row counts. Run logs are in `logs/`.
+Usa `--source census` o `--source eia` para actualizar una sola fuente. Cada descarga completa se guarda en `data/raw/<source>/<UTC run ID>/`. Su manifiesto registra las direcciones de origen, las horas de descarga, los tamaños de los archivos, las huellas SHA-256 y la cantidad de filas. Los registros de ejecución se guardan en `logs/`.
 
-An interrupted EIA download keeps verified pages and the original reporting cutoff in a directory ending in `.partial`. Pass its run ID without that suffix to resume after a network or quota interruption. If EIA echoes a private API key, the extractor redacts it from the request metadata before archiving the response. The observation data are preserved.
+Si la descarga de la EIA se interrumpe por un problema de red o de cuota, el extractor conserva las páginas verificadas y la fecha de corte original en una carpeta con el sufijo `.partial`. Para reanudarla, pasa el identificador de esa ejecución sin el sufijo. Si la API devuelve una clave privada entre los metadatos de la solicitud, el extractor la oculta antes de archivar la respuesta y conserva los datos observados.
 
 ```powershell
 python scripts/extract.py --source eia --resume-eia <UTC-run-ID>
 ```
 
-## Source coverage
+## Fuentes y cobertura
 
-The EIA extractor requests monthly data from January 2020 through the end period reported by the retail-sales route. It checks the units against the route metadata, reconciles pagination to the API total, and verifies month coverage and unique month/geography/sector keys. The original pages retain aggregate geographies, aggregate sectors and null values for subsequent transformation. [EIA API documentation](https://www.eia.gov/opendata/documentation.php)
+El extractor de la EIA solicita datos mensuales desde enero de 2020 hasta el último período disponible en la API de ventas minoristas. Comprueba las unidades con los metadatos de la API, concilia las filas descargadas con el total declarado y verifica la cobertura mensual y la unicidad de cada combinación de mes, zona geográfica y sector. Las respuestas originales conservan los totales geográficos y sectoriales y los valores nulos para la etapa de transformación. [Documentación de la API de la EIA](https://www.eia.gov/opendata/documentation.php)
 
-| EIA field | Source unit |
+| Campo de la EIA | Unidad de origen |
 | --- | --- |
-| revenue | Million U.S. dollars |
-| sales | Million kilowatt-hours |
-| customers | Number of customers |
-| price | U.S. cents per kilowatt-hour |
+| `revenue` | Millones de dólares estadounidenses |
+| `sales` | Millones de kilovatios hora |
+| `customers` | Número de clientes |
+| `price` | Centavos de dólar estadounidense por kWh |
 
-The Census extractor discovers the newest compatible NST-EST*-ALLDATA CSV from vintage 2025 onward. It checks for annual population columns beginning in 2020 and retains all geographic summary levels in the original CSV. The catalog HTML is archived alongside the CSV. [Census Bureau population estimates](https://www.census.gov/data/datasets/time-series/demo/popest/2020s-state-total.html)
+El extractor del censo busca el archivo CSV compatible más reciente de la serie `NST-EST*-ALLDATA`, a partir de la edición de 2025. Verifica que incluya columnas anuales de población desde 2020. Archiva el CSV con todos sus niveles geográficos y guarda junto a él el catálogo HTML del que se obtuvo. [Estimaciones de población de la Oficina del Censo](https://www.census.gov/data/datasets/time-series/demo/popest/2020s-state-total.html)
 
-## Data transformation
+## Transformación de los datos
 
-Run `python scripts/transform.py` with Python 3.11 or newer. The script selects the latest complete Census and retail-sales API snapshots and verifies their file hashes. If an API snapshot is unavailable, it can use the official EIA bulk archive. To download that archive and select it explicitly, run the following commands. [EIA bulk files](https://www.eia.gov/opendata/bulkfiles.php)
+Ejecuta `python scripts/transform.py` con Python 3.11 o posterior. El script selecciona las descargas completas más recientes del censo y de la API de ventas minoristas, y verifica sus huellas digitales. Si falta la descarga de la API, también puede leer el archivo oficial de descarga masiva de la EIA. Para descargarlo y seleccionarlo de forma explícita, ejecuta estos comandos. [Archivos de descarga masiva de la EIA](https://www.eia.gov/opendata/bulkfiles.php)
 
 ```powershell
 python scripts/extract.py --source eia_bulk
 python scripts/transform.py --electricity eia_bulk
 ```
 
-Each completed run writes four CSVs, a quality report and a manifest under `data/processed/<UTC run ID>/`. The manifest records source paths, CSV row counts and SHA-256 hashes. The loader verifies these before committing the refresh. Older runs without processed manifests still support source reconciliation with the phase 4 validator. Read FIPS codes as two-character text when importing the files. The state reference in `data/reference/state.txt` contains the Census mapping between FIPS and postal abbreviations. [Census state codes](https://www2.census.gov/geo/docs/reference/state.txt)
+Cada ejecución completa genera cuatro archivos CSV, un informe de calidad y un manifiesto en `data/processed/<UTC run ID>/`. El manifiesto registra las rutas de origen, las filas de cada CSV y sus huellas SHA-256. El proceso de carga verifica esos datos antes de confirmar la actualización. El validador de la fase 4 también permite conciliar ejecuciones antiguas que carecen de manifiesto de transformación.
 
-| Output | Grain and intended use |
+Al importar los archivos, lee los códigos FIPS como texto de dos caracteres para conservar los ceros iniciales. El archivo `data/reference/state.txt` relaciona cada código FIPS con la abreviatura postal del estado. [Códigos estatales de la Oficina del Censo](https://www2.census.gov/geo/docs/reference/state.txt)
+
+| Archivo | Qué representa y cómo se utiliza |
 | --- | --- |
-| electricity.csv | Observed month, state/DC and individual sector. Revenue in USD, sales in MWh, monthly customer accounts and published price in USD/kWh. |
-| electricity_aggregates.csv | Monthly national and regional series plus state all-sector totals for comparisons. Select one geography level and one sector scope when using this table. |
-| population.csv | One published annual estimate per jurisdiction, including Puerto Rico. Use the matching state and year for per-capita metrics. |
-| population_aggregates.csv | Published annual U.S., Census region and division totals. |
-| quality.md | Input manifests, coverage, key checks, nulls, zeros, negative values and population reconciliation. |
+| `electricity.csv` | Una fila por mes, estado o Distrito de Columbia y sector individual con datos observados. Contiene ingresos en USD, ventas en MWh, cuentas de clientes del mes y precio publicado en USD/kWh. |
+| `electricity_aggregates.csv` | Series mensuales nacionales y regionales, más los totales estatales de todos los sectores. Selecciona un solo nivel geográfico y un solo alcance sectorial para evitar el doble conteo. |
+| `population.csv` | Una estimación anual publicada por jurisdicción, incluido Puerto Rico. Para calcular indicadores por habitante, usa la población del mismo estado y año que las ventas. |
+| `population_aggregates.csv` | Totales anuales publicados para Estados Unidos y para las regiones y divisiones del censo. |
+| `quality.md` | Manifiestos de entrada, cobertura, comprobaciones de claves, valores nulos, ceros, valores negativos y conciliación de población. |
 
-The bulk path combines the four series on their observed keys. Series availability can differ by state, sector and measure. Missing observations are left blank. A month with no series for a state/sector has no output row.
+Al procesar la descarga masiva, el script combina las cuatro series por las claves observadas. La disponibilidad varía según el estado, el sector y la medida. Los valores ausentes quedan en blanco. Si ninguna serie contiene datos de un estado y sector para un mes, esa combinación se omite.
 
-## SQL Server warehouse
+## Almacén de datos en SQL Server
 
-Run the loader from the project root to create and refresh `EnergyMarketDW` on the local default SQL Server instance. It uses Windows authentication and Microsoft ODBC Driver 18 or 17. The initial database creation requires the Windows account to have database creation rights. The local connection uses encryption and trusts the instance certificate.
+Ejecuta el script de carga desde la raíz del proyecto para crear o actualizar `EnergyMarketDW` en la instancia local predeterminada de SQL Server. Usa autenticación de Windows y el controlador Microsoft ODBC Driver 18 o 17. La cuenta de Windows necesita permiso para crear la base de datos la primera vez. La conexión local está cifrada y confía en el certificado de la instancia.
 
 ```powershell
 python scripts/load_dw.py
 ```
 
-Use `--server` for a named local instance or `--snapshot` for a specific processed run. The loader serializes writers, stages all four input files, refreshes the dimensions and facts, and commits the data and audit counts together. On failure it rolls back the data transaction and records the error in `audit.LoadRun`.
+Usa `--server` para indicar una instancia local con nombre o `--snapshot` para elegir una ejecución de transformación concreta. El script permite una sola carga a la vez. Primero carga los cuatro archivos en las tablas de preparación y después actualiza las dimensiones y las tablas de hechos. Confirma los datos y los conteos de auditoría en la misma transacción. Si la carga falla, revierte la transacción y registra el error en `audit.LoadRun`.
 
-| Object | Grain and keys |
+| Objeto | Granularidad y claves |
 | --- | --- |
-| dw.DimDate | One row per calendar day for the covered calendar years. |
-| dw.DimState | One row per Census jurisdiction with postal code, FIPS, region and division. |
-| dw.DimSector | One row per observed individual sector. |
-| dw.FactElectricitySales | MonthStart, StateCode, SectorCode. Each month is keyed by its first day. |
-| dw.FactPopulation | YearStart, StateCode. January 1 is the calendar relationship key for an annual estimate. |
-| rpt.MonthlyStateMarket | One row per state and month. Reported revenue and sales sum available values. Weighted price uses matched revenue and volume. Monthly accounts are blank if any reported sector row lacks a count. |
-| rpt.StateAnnualConsumptionPerCapita | Annual MWh per resident from published state all-sector totals. Requires twelve monthly sales values and a positive population estimate for the same state and year. |
+| `dw.DimDate` | Una fila por día para cada año natural cubierto. |
+| `dw.DimState` | Una fila por jurisdicción del censo, con abreviatura postal, código FIPS, región y división. |
+| `dw.DimSector` | Una fila por sector individual observado. |
+| `dw.FactElectricitySales` | Una fila por mes, estado y sector. La clave combina `MonthStart`, `StateCode` y `SectorCode`. El primer día del mes identifica el período. |
+| `dw.FactPopulation` | Una fila por año y estado, identificada por `YearStart` y `StateCode`. El 1 de enero vincula la estimación anual con el calendario. |
+| `rpt.MonthlyStateMarket` | Una fila por estado y mes. Los ingresos y las ventas suman los valores disponibles. El precio ponderado utiliza las filas que tienen tanto ingresos como volumen. El total mensual de cuentas queda en blanco si algún sector informado carece de ese dato. |
+| `rpt.StateAnnualConsumptionPerCapita` | MWh anuales por habitante a partir de los totales estatales publicados para todos los sectores. Requiere doce valores mensuales de ventas y una estimación de población positiva para el mismo estado y año. |
 
-The `stg` schema retains the original geographic and sector totals for reconciliation. Both fact tables reference the shared calendar and state dimensions. Only electricity references the sector dimension.
+El esquema `stg` conserva los totales geográficos y sectoriales originales para la conciliación. Ambas tablas de hechos comparten las dimensiones de calendario y estado. La tabla de ventas de electricidad también se relaciona con la dimensión de sector.
 
-## Warehouse validation
+## Validación del almacén de datos
 
-For the official bulk-data pipeline, refresh both sources, transform them, then pass the UTC folder name printed by the transformation to the validator.
+Para reproducir la validación con la descarga masiva oficial, actualiza las dos fuentes y transforma los datos. En el último comando, sustituye `<UTC-snapshot-ID>` por el nombre de la carpeta que muestra el script de transformación.
 
 ```powershell
 python scripts/extract.py --source census
@@ -98,10 +100,12 @@ python scripts/transform.py --electricity eia_bulk
 python scripts/validate_dw.py --snapshot <UTC-snapshot-ID>
 ```
 
-The validator holds a single warehouse lock across both reloads. Before committing each load, it reconciles the original source observations, including nulls, decimal unit conversions and aggregate rows. The second load must also reproduce the SHA-256 hashes of all nine staging and warehouse tables. A successful run writes [the validation report](reports/phase4-validation.md) with both audit IDs, integrity checks, monthly national reconciliation and KPI results.
+El validador mantiene un único bloqueo durante dos cargas consecutivas. Antes de confirmar cada carga, concilia los datos con las observaciones originales, incluidos los valores nulos, las conversiones decimales de unidades y las filas agregadas. La segunda carga debe reproducir las huellas SHA-256 de las nueve tablas de preparación y del almacén. Si ambas cargas pasan las comprobaciones, se genera un informe con los dos identificadores de auditoría, las pruebas de integridad, la conciliación nacional por mes y los indicadores. [Informe de validación](reports/phase4-validation.md)
 
-In SSMS, select `EnergyMarketDW` and run [the integrity and reconciliation queries](sql/03_validate.sql) or [the KPI queries](sql/04_kpis.sql). Published U.S. totals cover the national market even when some state-sector observations have missing values. Year-over-year comparisons use identical calendar months, and annual per-capita results require same-year population.
+Para revisar las cifras en SQL Server Management Studio (SSMS), selecciona `EnergyMarketDW`. Los indicadores nacionales usan los totales publicados para todo el país, incluso cuando falta algún dato estatal o sectorial. El crecimiento interanual compara los mismos meses de ambos años. Los indicadores anuales por habitante requieren datos de población del mismo año. [Consultas de integridad y conciliación](sql/03_validate.sql) · [Consultas de indicadores](sql/04_kpis.sql)
 
-## Power BI report and measures
+## Informe de Power BI y medidas DAX
 
-Open the [completed Power BI Desktop report](powerbi/Energy%20Market%20Intelligence.pbix) to explore national trends, regional rankings and sector pricing. The file includes the imported data through September 2026 and annual population through 2025. The [build guide in Spanish](reports/phase5-power-bi.md) documents the six reporting objects, relationships, filters and visuals. Run the [DAX measures and verification queries](powerbi/medidas.dax) in DAX query view to check the figures. The loader installs the [national reporting views](sql/05_powerbi_views.sql) automatically.
+El informe permite explorar las tendencias nacionales, comparar estados y analizar precios por sector. Esta edición contiene ventas hasta septiembre de 2026 y estimaciones anuales de población hasta 2025. [Abrir el informe de Power BI Desktop](powerbi/Energy%20Market%20Intelligence.pbix)
+
+La guía de construcción documenta los seis objetos importados, sus relaciones, los filtros y las visualizaciones. Para comprobar las cifras, ejecuta las consultas de verificación en la vista de consultas DAX de Power BI Desktop. El script de carga instala automáticamente las vistas SQL de los indicadores nacionales. [Guía de construcción](reports/phase5-power-bi.md) · [Medidas y consultas DAX](powerbi/medidas.dax) · [Vistas SQL nacionales](sql/05_powerbi_views.sql)
